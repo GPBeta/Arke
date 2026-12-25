@@ -1929,31 +1929,48 @@ impl Explorer {
         !arke_core::site::off_disk(dir) && self.media.update(cx, |m, _| m.media_allowed(dir))
     }
 
-    /// Whether items in `dir` may be read for thumbnails and exe icons: yes on local disks, on
-    /// network
-    /// locations only if the setting is on. Folder sizes ignore this and are never computed on
-    /// network locations.
+    /// Whether items in `dir` may be read for thumbnails and exe icons: yes on local disks and
+    /// local archives, on network locations only if the setting is on. Archive reads are limited
+    /// to supported images no larger than 32 MB. Folder sizes ignore this and are never computed
+    /// on network locations.
     pub(super) fn media_ok(&self, dir: &Path, cx: &mut Context<Self>) -> bool {
-        // Thumbnails and file icons would download every file from the server, or unpack every one
-        // in an archive.
+        let in_archive = arke_core::archive_path::in_archive(dir);
+        let place = if in_archive {
+            arke_core::archive_path::holding_file(dir)
+        } else {
+            dir.to_path_buf()
+        };
+        // Network archive members can take multiple reads to extract a thumbnail. Do not let
+        // "Thumbnails on network locations" enable those reads.
+        if in_archive {
+            return self.media.update(cx, |m, _| m.media_allowed(&place));
+        }
         if arke_core::site::off_disk(dir) {
             return false;
         }
         let network = self.display.network_thumbnails;
         self.media.update(cx, |m, _| {
-            m.media_allowed(dir) || (network && m.known_remote(dir))
+            m.media_allowed(&place) || (network && m.known_remote(&place))
         })
     }
 
-    /// Whether `dir` is left unread: a server or an archive (never read, whatever the setting: it
-    /// would download or unpack every picture), or a network location while "Thumbnails on network
-    /// locations" is off. Its pictures will never get a thumbnail, so a view that leaves a blank
-    /// tile for a picture still to load shows the type's icon and the name instead. Not for a
-    /// drive that isn't probed yet (a local disk is one for a moment: its pictures are loading).
+    /// Whether `dir` is left unread: a server, a network location while "Thumbnails on network
+    /// locations" is off, or an archive on a network location regardless of that setting. Local
+    /// archives can read their bounded image thumbnails. Not for a drive that isn't probed yet
+    /// (a local disk is one for a moment: its pictures are loading).
     pub(super) fn network_unread(&self, dir: &Path, cx: &mut Context<Self>) -> bool {
+        let in_archive = arke_core::archive_path::in_archive(dir);
+        let place = if in_archive {
+            arke_core::archive_path::holding_file(dir)
+        } else {
+            dir.to_path_buf()
+        };
+        if in_archive {
+            return self.media.update(cx, |m, _| m.known_remote(&place));
+        }
         arke_core::site::off_disk(dir)
             || (!self.display.network_thumbnails
-                && self.media.update(cx, |m, _| m.known_remote(dir)))
+                && self.media.update(cx, |m, _| m.known_remote(&place)))
     }
 }
 

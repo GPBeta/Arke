@@ -3000,8 +3000,8 @@ impl Explorer {
             ready: None,
             decode: false,
         };
-        // Thumbnails and per-file icons only on local disks, like the list. Elsewhere use type
-        // icons without reading the file.
+        // Thumbnails and per-file icons only on local disks or bounded archive images. Elsewhere
+        // use type icons without reading the file.
         let entry = (!self.search.mode)
             .then(|| self.view().and_then(|v| v.get(ix).cloned()))
             .flatten();
@@ -3019,7 +3019,9 @@ impl Explorer {
                 })
                 .and_then(|key| self.media.read(cx).get_or_nearby(&key))
                 .and_then(|image| thumbnail_of(&image));
-            job.decode = job.ready.is_none() && can_thumbnail(&entry);
+            job.decode = job.ready.is_none()
+                && !arke_core::archive_path::in_archive(&job.request.path)
+                && can_thumbnail(&entry);
         }
         Some(job)
     }

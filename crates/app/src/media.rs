@@ -6,7 +6,7 @@
 //!
 //! - Thumbnails: up to 3 background threads read via `Fs::read` and decode with
 //!   `arke_core::thumbs` (a loader's threads start with work and end after a while without any,
-//!   `arke_core::loader`).
+//!   `arke_core::loader`); image members of archives are bounded to 32 MB.
 //!   Each result is also kept compressed ([`arke_core::thumb_cache`]) in memory and on disk, so
 //!   seeing it again costs a 0.1–0.2 ms decode instead of reading the original.
 //! - Design files (PSD, PSB, AI) get the thumbnail they carry, on the same threads
@@ -30,9 +30,10 @@
 //! - Both only on local fixed drives (cached per drive letter, on unix per mount point; the check
 //!   itself runs in the background).
 //! - A big JPEG's thumbnail is often the preview its EXIF block carries, read with the file's
-//!   first 128 KB alone (`arke_core::thumbs::picture_thumbnail`). On a spinning disk the thumbnail
-//!   and folder picture threads read one file at a time ([`DiskTurns`]), still decoding side by
-//!   side; off Windows, so do the desktop's thumbnailers of videos and PDFs.
+//!   first 128 KB alone (`arke_core::thumbs::picture_thumbnail`); archive JPEGs prefer any embedded
+//!   preview before reading the bounded member whole. On a spinning disk the thumbnail and folder
+//!   picture threads read one file at a time ([`DiskTurns`]), still decoding side by side; off
+//!   Windows, so do the desktop's thumbnailers of videos and PDFs.
 //! - There a JPEG whose thumbnail is bigger than its EXIF preview (extra large icons and up, the
 //!   photo wall) first shows that preview, drawn at the thumbnail's size, from a read of its head;
 //!   every photo wanted gets its preview before any is read whole ([`MediaKind::Preview`]). A
@@ -54,11 +55,11 @@ use std::time::{Duration, Instant, SystemTime};
 
 use arke_core::Entry;
 use arke_core::filetype::{
-    FileKind, MAX_THUMBNAIL_SOURCE, can_audio_thumbnail, can_design_thumbnail,
-    can_device_thumbnail, can_handler_thumbnail, can_office_thumbnail, can_oversized_thumbnail,
-    can_pdf_thumbnail, can_raw_thumbnail, can_shell_archive_thumbnail, can_shell_image_thumbnail,
-    can_thumbnail, can_video_thumbnail, design_file, is_svg_extension, maybe_transport_stream,
-    sniffed_kind, wants_system_icon, wants_type_icon, wants_url_icon,
+    FileKind, MAX_ARCHIVE_THUMBNAIL_SOURCE, MAX_THUMBNAIL_SOURCE, can_audio_thumbnail,
+    can_design_thumbnail, can_device_thumbnail, can_handler_thumbnail, can_office_thumbnail,
+    can_oversized_thumbnail, can_pdf_thumbnail, can_raw_thumbnail, can_shell_archive_thumbnail,
+    can_shell_image_thumbnail, can_thumbnail, can_video_thumbnail, design_file, is_svg_extension,
+    maybe_transport_stream, sniffed_kind, wants_system_icon, wants_type_icon, wants_url_icon,
 };
 use arke_core::loader::Loader;
 use arke_core::thumb_cache::{ThumbCache, ThumbKey};
@@ -578,6 +579,23 @@ impl MediaKey {
 
     /// Key for the file at `path` (whose listing entry is `entry`).
     pub(crate) fn at(path: PathBuf, entry: &Entry, thumbnail_px: Option<u32>) -> Option<Self> {
+        if arke_core::archive_path::in_archive(&path) {
+            if entry.is_dir_like() {
+                return None;
+            }
+            if let Some(px) = thumbnail_px
+                .filter(|_| entry.size <= MAX_ARCHIVE_THUMBNAIL_SOURCE && can_thumbnail(entry))
+            {
+                return Some(Self {
+                    path,
+                    modified: entry.modified,
+                    size: entry.size,
+                    kind: MediaKind::Thumbnail,
+                    px,
+                });
+            }
+            return Self::type_icon(entry);
+        }
         if entry.is_dir_like() {
             return Self::folder_icon(path, entry);
         }
@@ -1661,8 +1679,9 @@ impl MediaStore {
                             }
                             thumb
                         }
-                        // A picture: a big JPEG's EXIF preview when it is big enough, read alone;
-                        // otherwise the whole file. Reads of a spinning disk take turns.
+                        // A picture: disk JPEGs use a sufficiently large EXIF preview; archive
+                        // JPEGs prefer any embedded preview before reading the bounded member.
+                        // Reads of a spinning disk take turns.
                         None => {
                             let turn = turns.turn(&key.path);
                             // Over the network the rest is read in pieces and let go once it
@@ -1672,13 +1691,22 @@ impl MediaStore {
                                 let net = net_thumbs.lock();
                                 !net.is_empty() && net.contains(key)
                             };
-                            let read = picture_thumbnail(
-                                fs.as_ref(),
-                                &key.path,
-                                key.px.max(1),
-                                turn.as_deref(),
-                                on_network.then_some(wanted),
-                            );
+                            let read = if arke_core::archive_path::in_archive(&key.path) {
+                                arke_core::thumbs::archive_picture_thumbnail(
+                                    fs.as_ref(),
+                                    &key.path,
+                                    key.px.max(1),
+                                    turn.as_deref(),
+                                )
+                            } else {
+                                picture_thumbnail(
+                                    fs.as_ref(),
+                                    &key.path,
+                                    key.px.max(1),
+                                    turn.as_deref(),
+                                    on_network.then_some(wanted),
+                                )
+                            };
                             let thumb = match read {
                                 Ok(decoded) => decoded.ok(),
                                 Err(e) => {

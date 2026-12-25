@@ -229,6 +229,9 @@ pub fn default_icon_is_the_file(default_icon: &str) -> bool {
 /// decode, so they get the type icon.
 pub const MAX_THUMBNAIL_SOURCE: u64 = 64 * 1024 * 1024;
 
+/// Maximum image size decoded for thumbnails from inside archives.
+pub const MAX_ARCHIVE_THUMBNAIL_SOURCE: u64 = 32 * 1024 * 1024;
+
 /// Videos get Windows' thumbnail (a frame), asked for in a separate process. Not cloud
 /// placeholders: making one reads the file, which would download it.
 pub fn can_video_thumbnail(entry: &Entry) -> bool {

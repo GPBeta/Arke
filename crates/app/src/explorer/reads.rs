@@ -258,9 +258,9 @@ impl Explorer {
         if self.reads.dir.as_deref() != Some(dir.as_path()) {
             self.reads.reset(dir.clone());
         }
-        // Network and remote folders are left alone, as their thumbnails are: it would read every
-        // file from the server.
-        if !self.media_ok(&dir, cx) {
+        // Network folders are left alone, as are archives: their thumbnail reads are limited to
+        // visible, supported images and must not trigger detail reads across the whole listing.
+        if arke_core::archive_path::in_archive(&dir) || !self.media_ok(&dir, cx) {
             self.reads.stop();
             return;
         }

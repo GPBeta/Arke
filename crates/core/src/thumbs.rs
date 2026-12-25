@@ -393,6 +393,50 @@ pub fn picture_thumbnail(
     Ok(decode_thumbnail(&bytes, max_side))
 }
 
+/// A picture inside an archive, with JPEGs' embedded EXIF previews preferred before reading the
+/// compressed member whole. Both reads stay within the archive-specific source limit.
+pub fn archive_picture_thumbnail(
+    fs: &dyn crate::Fs,
+    path: &std::path::Path,
+    max_side: u32,
+    turn: Option<&parking_lot::Mutex<()>>,
+) -> std::io::Result<Result<Thumbnail, DecodeError>> {
+    let max = crate::filetype::MAX_ARCHIVE_THUMBNAIL_SOURCE;
+    let jpeg = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ["jpg", "jpeg", "jfif"]
+                .iter()
+                .any(|jpeg| ext.eq_ignore_ascii_case(jpeg))
+        });
+    if jpeg {
+        let head = {
+            let _turn = turn.map(parking_lot::Mutex::lock);
+            fs.read_head(path, PICTURE_HEAD)?
+        };
+        if let Some(preview) = exif_preview_unscaled(&head) {
+            let image = image::RgbaImage::from_raw(preview.width, preview.height, preview.rgba)
+                .map(DynamicImage::ImageRgba8)
+                .map(|image| fit(image, max_side).to_rgba8())
+                .ok_or_else(|| std::io::Error::other("invalid embedded JPEG preview"))?;
+            return Ok(Ok(Thumbnail {
+                width: image.width(),
+                height: image.height(),
+                rgba: image.into_raw(),
+            }));
+        }
+        if (head.len() as u64) < PICTURE_HEAD {
+            return Ok(decode_thumbnail(&head, max_side));
+        }
+    }
+    let bytes = {
+        let _turn = turn.map(parking_lot::Mutex::lock);
+        fs.read(path, max)?
+    };
+    Ok(decode_thumbnail(&bytes, max_side))
+}
+
 /// The thumbnail within `max_side` made from the preview a JPEG's EXIF block carries (about 160 px
 /// from phones and cameras), from the file's first bytes `head`. Nothing is lost by it: it is used
 /// only when it is at least `max_side` on its long side, no bigger than the photo, and has the

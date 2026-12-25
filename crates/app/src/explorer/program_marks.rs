@@ -356,7 +356,10 @@ impl Explorer {
         let Some(dir) = self.program_marks.dir.clone() else {
             return;
         };
-        if self.current_path() != Some(dir.as_path()) || !self.media_ok(&dir, cx) {
+        if self.current_path() != Some(dir.as_path())
+            || arke_core::archive_path::in_archive(&dir)
+            || !self.media_ok(&dir, cx)
+        {
             return;
         }
         // Known only once Arke has looked for one.
