@@ -3,9 +3,9 @@
 // Additional terms under section 7 of the license: see NOTICE.
 
 //! What a folder shows of its contents on its icon in the icons view (#324): which of its files
-//! are picked (images, and videos by a frame, #1001), and the two prints laid out over a
-//! transparent square that the folder's front flap is drawn over. A folder with no picture to show
-//! has the type of a file in it instead, and one with nothing in it is empty (#2185).
+//! are picked (images, and videos by a frame, #1001), and one large picture laid out over a
+//! transparent square. A folder with no picture to show has the type of a file in it instead, and
+//! one with nothing in it is empty (#2185).
 //!
 //! Picking reads one directory listing and nothing else; the files are only named here. The
 //! caller makes (or finds cached) their thumbnails and hands them to [`compose`].
@@ -24,7 +24,7 @@ use crate::filetype::{can_thumbnail, can_video_thumbnail};
 use crate::thumbs::Thumbnail;
 
 /// Pictures on a folder icon.
-pub const MAX_PICTURES: usize = 2;
+pub const MAX_PICTURES: usize = 1;
 /// Candidates returned by [`pick`]: a few more than [`MAX_PICTURES`], so a damaged file doesn't
 /// leave the icon with fewer pictures than the folder has.
 pub const MAX_CANDIDATES: usize = 4;
@@ -115,39 +115,33 @@ pub fn is_video(entry: &Entry) -> bool {
     can_video_thumbnail(entry)
 }
 
-/// A print's place on the folder icon, in sixteenths of its side: left, top, right, bottom. The
-/// folder's front flap (see `folder-lg-front.svg`) starts at 6.3, so the top of a print shows
-/// above it; the rest is under the flap. The folder's back spans 1.5 to 14.5 across and starts at
-/// 2.3 (its tab), so the prints stay within its sides and rise a little above its top, as papers
-/// tucked into a folder do: large enough to make out what they show (#1001).
+/// A picture's place on the folder icon, in sixteenths of its side: left, top, right, bottom.
+/// The margin leaves the folder icon visible around the preview.
 type Slot = [f32; 4];
 
-/// One picture, centered, with the folder's back showing at its sides.
-const ONE: [Slot; 1] = [[3.0, 1.6, 13.0, 10.2]];
-/// Two pictures: the first in front and to the right, the second behind and to the left.
-const TWO: [Slot; 2] = [[5.1, 2.0, 13.9, 10.6], [2.1, 1.2, 10.9, 9.8]];
+/// One large picture, with a margin around it to show the folder icon.
+const ONE: [Slot; 1] = [[3.0, 3.0, 16.0, 16.0]];
 
-/// The white edge of a print and the rounding of its corners, in sixteenths of the icon's side.
+/// The white edge and rounding of the picture, in sixteenths of the icon's side.
 const EDGE: f32 = 0.25;
 const CORNER: f32 = 0.7;
 const PAPER: [f32; 3] = [250., 250., 250.];
 
-/// The folder's pictures as two prints (one if there is one picture) on a transparent square of
-/// `side` pixels, to be drawn between a folder icon's back and its front. `None` for no pictures.
-/// The first picture is the one in front.
+/// The first picture on a transparent square of `side` pixels, to be drawn over a folder icon.
+/// `None` for no pictures.
 pub fn compose(photos: &[Thumbnail], side: u32) -> Option<Thumbnail> {
-    let photos = &photos[..photos.len().min(MAX_PICTURES)];
-    if photos.is_empty() || side < 16 {
+    let photo = photos.iter().find(|photo| {
+        photo.width > 0
+            && photo.height > 0
+            && photo.rgba.len() == photo.width as usize * photo.height as usize * 4
+    })?;
+    if side < 16 {
         return None;
     }
-    let slots: &[Slot] = if photos.len() == 1 { &ONE } else { &TWO };
     let side_px = side as usize;
     let mut canvas = vec![0f32; side_px * side_px * 4];
-    // The first picture is on top, so the last one is laid down first.
-    for (photo, slot) in photos.iter().zip(slots).rev() {
-        if let Some(print) = Placed::new(slot, side) {
-            print.draw(photo, &mut canvas, side_px);
-        }
+    if let Some(print) = Placed::new(&ONE[0], side) {
+        print.draw(photo, &mut canvas, side_px);
     }
     let rgba = canvas
         .iter()
@@ -465,40 +459,37 @@ mod tests {
     }
 
     #[test]
-    fn prints_are_drawn_on_a_see_through_square() {
+    fn the_first_picture_fills_one_large_area_on_a_see_through_square() {
         let blue = solid(30, 40, [0, 0, 200]);
         let red = solid(40, 30, [200, 0, 0]);
-        let icon = compose(&[blue, red], 96).expect("two pictures");
+        let icon = compose(&[blue, red], 96).expect("one picture");
         assert_eq!((icon.width, icon.height), (96, 96));
         assert_eq!(icon.rgba.len(), 96 * 96 * 4);
         assert_eq!(alpha_at(&icon, 0, 0), 0, "the corner is empty");
         assert_eq!(alpha_at(&icon, 95, 95), 0);
-        // Inside the first picture (in front, right): its color, opaque.
-        let at = ((30 * 96 + 70) * 4) as usize;
+        // The large image area keeps the first picture and ignores the next.
+        let at = ((48 * 96 + 48) * 4) as usize;
         assert_eq!(icon.rgba[at + 3], 255);
-        assert!(
-            icon.rgba[at + 2] > 150,
-            "the front print is the first picture"
-        );
-        // Inside the second picture, left of the first: the other color.
-        let at = ((30 * 96 + 22) * 4) as usize;
-        assert!(
-            icon.rgba[at] > 150,
-            "the print behind is the second picture"
-        );
+        assert!(icon.rgba[at + 2] > 150, "only the first picture is shown");
+        assert!(icon.rgba[at] < 50, "the second picture isn't shown");
     }
 
     #[test]
-    fn one_picture_is_centered_and_none_gives_nothing() {
+    fn one_picture_is_large_and_none_gives_nothing() {
         assert!(compose(&[], 96).is_none());
         assert!(
             compose(&[solid(8, 8, [0; 3])], 8).is_none(),
             "too small to draw"
         );
         let icon = compose(&[solid(64, 64, [10, 120, 10])], 96).expect("one picture");
-        assert_eq!(alpha_at(&icon, 48, 30), 255);
-        assert_eq!(alpha_at(&icon, 4, 30), 0);
-        assert_eq!(alpha_at(&icon, 92, 30), 0);
+        assert_eq!(alpha_at(&icon, 48, 48), 255);
+        assert_eq!(
+            alpha_at(&icon, 17, 48),
+            255,
+            "the preview fills most of the icon"
+        );
+        assert_eq!(alpha_at(&icon, 4, 48), 0);
+        assert_eq!(alpha_at(&icon, 92, 48), 0);
     }
 
     #[test]

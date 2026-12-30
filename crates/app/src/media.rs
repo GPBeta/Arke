@@ -136,9 +136,8 @@ pub(crate) enum MediaKind {
     /// A folder's custom icon, named by its `desktop.ini` (#274), at `px` (up to the 256 px of
     /// an `.ico`'s largest frame), drawn at the icon size like a plain folder (#1249).
     FolderIcon,
-    /// The first pictures of a folder, as two small prints on a transparent square that the
-    /// icons view draws between the folder icon's back and its front (#324). Made from one read of
-    /// the folder's listing and the pictures' own thumbnails.
+    /// The first picture of a folder, enlarged on a transparent square drawn over the folder icon
+    /// (#324). Made from one read of the folder's listing and the picture's own thumbnail.
     FolderPictures,
     /// The small picture a phone has of one of its photos or videos (#1009).
     Device,
@@ -539,11 +538,9 @@ impl NetLane {
 /// icon size shouldn't ask the phone again.
 const DEVICE_PX: u32 = 384;
 
-/// The layout of the prints on a folder's icon ([`arke_core::folder_pictures`]), part of the key
-/// its picture is kept under in the thumbnail cache: raised when the layout changes, so a picture
-/// kept on disk by an older version isn't shown. 0 was #324's smaller prints; 1 the bigger ones
-/// that videos may show in (#1001); 2 has the type of a file where there is no picture (#2185).
-const FOLDER_PICTURES_LAYOUT: u64 = 2;
+/// The layout of a folder's picture ([`arke_core::folder_pictures`]), part of its thumbnail cache
+/// key: raised when the layout changes, so an older cached layout isn't shown.
+const FOLDER_PICTURES_LAYOUT: u64 = 3;
 
 /// Added to the size in the key of a picture that Windows' thumbnail providers made (not of a
 /// video or music: those have no transparency), above any real file size: up to 0.14.1 a see-through
@@ -908,8 +905,7 @@ impl MediaKey {
             path: self.path.clone(),
             modified: self.modified,
             size: match self.kind {
-                // A folder's pictures are kept by the layout of their prints too, so a new one
-                // doesn't show a picture kept on disk in the old one.
+                // A folder's picture is kept by its layout too, so an older one isn't shown.
                 MediaKind::FolderPictures => FOLDER_PICTURES_LAYOUT,
                 MediaKind::Video if !is_clip(&self.path) => self.size | PROVIDER_PICTURE,
                 _ => self.size,
@@ -1172,8 +1168,8 @@ fn url_look(
 /// in a folder.
 static URL_ICONS_LOGGED: arke_core::once::Seen = arke_core::once::Seen::new();
 
-/// The pictures on the icon of the folder `dir`, at `px`: one read of its listing, then the
-/// thumbnails of its first pictures, or of its videos (#1001; a frame Windows makes in the
+/// The picture on the icon of the folder `dir`, at `px`: one read of its listing, then the
+/// thumbnail of its first picture or video (#1001; a frame Windows makes in the
 /// thumbnail host, as for the grid). Those the grid made for the same size are taken from the
 /// cache, the others made and kept for it, reading as the grid does (`picture_thumbnail`, taking
 /// turns on a spinning disk); laid out by [`arke_core::folder_pictures::compose`]. Without any it

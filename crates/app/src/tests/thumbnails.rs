@@ -1784,9 +1784,9 @@ fn picture_folder(name: &str, secs: u64) -> Entry {
     Entry::new(name, EntryKind::Dir, 0, Some(modified), 0x10)
 }
 
-/// A folder that holds pictures shows the first of them on its icon in the icons view (#324),
-/// tucked into the folder: a `folder.*` or `cover.*` first, then the pictures by name, two at
-/// most. Each folder's listing is read once; one with none shows the type of a file in it, one
+/// A folder that holds pictures shows the first on its icon in the icons view (#324), enlarged
+/// over the folder: a `folder.*` or `cover.*` first, then pictures by name. Each folder's listing
+/// is read once; one with none shows the type of a file in it, one
 /// with nothing in it is drawn empty (#2185), and one with only folders keeps its plain icon; a
 /// folder with an icon of its own and an online-only cloud folder aren't read at all.
 #[gpui::test]
@@ -1867,7 +1867,7 @@ fn folders_show_the_pictures_they_hold(cx: &mut TestAppContext) {
         "drawn on the folder's icon"
     );
 
-    // Which pictures: the first two by name, and a hidden `Folder.png` before them.
+    // Which pictures: the first by name, and a hidden `Folder.png` before them.
     let px = view.update(cx, |v, _| v.thumbnail_px());
     let cached = |path: &str| {
         let key = arke_core::thumb_cache::ThumbKey {
@@ -1878,9 +1878,11 @@ fn folders_show_the_pictures_they_hold(cx: &mut TestAppContext) {
         };
         crate::media::thumb_cache().in_memory(&key).is_some()
     };
-    assert!(cached(r"C:\album324\Trip\a.png") && cached(r"C:\album324\Trip\m.png"));
-    assert!(!cached(r"C:\album324\Trip\z.png"), "only two are made");
-    assert!(cached(r"C:\album324\Tune\Folder.png") && cached(r"C:\album324\Tune\a.png"));
+    assert!(cached(r"C:\album324\Trip\a.png"));
+    assert!(!cached(r"C:\album324\Trip\m.png"), "only one is made");
+    assert!(!cached(r"C:\album324\Trip\z.png"));
+    assert!(cached(r"C:\album324\Tune\Folder.png"));
+    assert!(!cached(r"C:\album324\Tune\a.png"));
     assert!(!cached(r"C:\album324\Tune\b.png"));
 }
 

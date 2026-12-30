@@ -649,10 +649,8 @@ pub(super) fn own_visual(
         .into_any_element()
 }
 
-/// A folder holding pictures in the icons view (#324): the large folder icon with its pictures,
-/// two small prints on a transparent square (`pictures`, made by the media cache), between the
-/// folder's back and its front flap, so they look tucked into it. They replace the sheet of paper
-/// the plain large folder shows.
+/// A folder holding pictures in the icons view (#324): one large picture (`pictures`, made by the
+/// media cache) over the folder icon, with a margin to keep the folder recognizable.
 ///
 /// With the system's icons folders show none (`MediaKey::shows_pictures`).
 pub(crate) fn folder_with_pictures(pictures: Arc<RenderImage>, size: Pixels) -> AnyElement {
@@ -673,6 +671,8 @@ pub(crate) fn folder_with_pictures(pictures: Arc<RenderImage>, size: Pixels) -> 
         .size(size)
         .flex_none()
         .child(layer(Icon::FolderLgBack, deep))
+        .child(layer(Icon::FolderLgFront, front))
+        .child(layer(Icon::FolderLgLip, lip))
         .child(
             img(pictures)
                 .absolute()
@@ -681,8 +681,6 @@ pub(crate) fn folder_with_pictures(pictures: Arc<RenderImage>, size: Pixels) -> 
                 .size(size)
                 .object_fit(ObjectFit::Contain),
         )
-        .child(layer(Icon::FolderLgFront, front))
-        .child(layer(Icon::FolderLgLip, lip))
         .into_any_element()
 }
 
