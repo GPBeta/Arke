@@ -154,9 +154,8 @@ pub fn compose(photos: &[Thumbnail], side: u32) -> Option<Thumbnail> {
     })
 }
 
-/// The place of a file's type icon in the folder (#2185), as a [`Slot`]: its page as wide as a
-/// print, its top as far above the folder's back.
-const TYPE: Slot = [2.0, 0.2, 14.0, 12.2];
+/// The place of a file's type icon in the folder (#2185), aligned to the lower right.
+const TYPE: Slot = [4.0, 4.0, 16.0, 16.0];
 
 /// The side in pixels to draw a type icon at for [`compose_type`]; `None` for a folder icon too
 /// small to show one.
@@ -363,10 +362,11 @@ mod tests {
         let side = type_side(96).expect("room for one");
         let icon = compose_type(&solid(side, side, [10, 20, 30]), 96).expect("drawn");
         assert_eq!((icon.width, icon.height), (96, 96));
-        assert_eq!(alpha_at(&icon, 48, 30), 255);
-        assert_eq!(alpha_at(&icon, 4, 30), 0);
-        assert_eq!(alpha_at(&icon, 92, 30), 0);
-        let at = ((30 * 96 + 48) * 4) as usize;
+        assert_eq!(alpha_at(&icon, 30, 30), 255);
+        assert_eq!(alpha_at(&icon, 72, 72), 255);
+        assert_eq!(alpha_at(&icon, 23, 48), 0, "left of the icon");
+        assert_eq!(alpha_at(&icon, 48, 23), 0, "above the icon");
+        let at = ((72 * 96 + 72) * 4) as usize;
         assert_eq!(icon.rgba[at..at + 3], [10, 20, 30]);
         assert_eq!(type_side(8), None);
         assert!(compose_empty(96).rgba.iter().all(|&v| v == 0));
